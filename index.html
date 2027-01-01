@@ -17,8 +17,6 @@
       --ok-soft: #dcfce7;
       --proc: #0369a1;
       --proc-soft: #e0f2fe;
-      --warn: #a16207;
-      --warn-soft: #fef9c3;
       --retired: #64748b;
       --retired-soft: #f1f5f9;
       --err: #b91c1c;
@@ -233,14 +231,14 @@
       white-space: pre-line;
     }
 
-    .reqs {
+    .company-note {
       margin-top: 8px;
       padding: 8px 10px;
       border-radius: 8px;
       background: #f8fafc;
       border: 1px solid var(--line);
-      font-size: 0.86rem;
-      white-space: pre-line;
+      font-size: 0.85rem;
+      color: var(--muted);
     }
 
     .status.err {
@@ -260,7 +258,10 @@
 <body>
   <main class="app">
     <header>
-      <h1>Radar Empleo Asturias</h1>
+      <div>
+        <h1>Radar Empleo Asturias</h1>
+        <div id="updatedAt" class="summary"></div>
+      </div>
       <span id="summary" class="summary">0 ofertas</span>
     </header>
 
@@ -294,7 +295,7 @@
 
     <!-- Filtros y ordenación -->
     <section class="filters">
-      <input id="searchInput" type="text" placeholder="Buscar por puesto, empresa, localidad o requisitos..." />
+      <input id="searchInput" type="text" placeholder="Buscar por puesto, empresa, ubicación o resumen..." />
       <select id="statusFilter">
         <option value="all">Todas</option>
         <option value="pendiente">Pendientes</option>
@@ -329,6 +330,7 @@
     const statusEl = document.getElementById("status");
     const resultsEl = document.getElementById("results");
     const summaryEl = document.getElementById("summary");
+    const updatedAtEl = document.getElementById("updatedAt");
 
     const searchInput = document.getElementById("searchInput");
     const statusFilter = document.getElementById("statusFilter");
@@ -359,47 +361,14 @@
     }
 
     function offerKey(item, idx) {
-      return String(item.id || item.url || item.enlace || item.link || `${pickTitle(item)}-${idx}`);
+      return String(item.id_correo || item.url || `${item.puesto || "oferta"}-${idx}`);
     }
 
-    function pickTitle(item) {
-      return item.titulo || item.title || item.puesto || item.cargo || item.nombre || item.oferta?.titulo || "Sin título";
-    }
-
-    function pickCompany(item) {
-      return item.empresa || item.company || item.organismo || item.entidad || "";
-    }
-
-    function pickLocation(item) {
-      return item.ubicacion || item.location || item.localidad || item.ciudad || "";
-    }
-
-    function pickUrl(item) {
-      return item.url || item.enlace || item.link || item.aplicar_url || "";
-    }
-
-    function pickReqs(item) {
-      const val = item.requisitos || item.requirements || item.perfil || item.condiciones || "";
-      if (Array.isArray(val)) return val.join("\n• ");
-      return String(val || "");
-    }
-
-    function pickDesc(item) {
-      return item.descripcion || item.description || item.resumen || "";
-    }
-
-    function pickDate(item) {
-      return item.fecha || item.fecha_publicacion || item.published_at || item.created_at || "";
-    }
-
-    function pickMatch(item) {
-      const raw = item.encaje ?? item.porcentaje_encaje ?? item.porcentaje ?? item.match ?? item.fit ?? item.score ?? null;
-      if (raw === null || raw === undefined || raw === "") return null;
-      const str = String(raw).trim();
-      const num = Number(str.replace("%", "").trim());
-      if (!Number.isFinite(num)) return { label: str, value: -1 };
-      const pct = (num <= 1 && !str.includes("%")) ? Math.round(num * 100) : Math.round(num);
-      return { label: `${pct}% encaje`, value: pct };
+    function formatDate(dateStr) {
+      if (!dateStr) return "";
+      const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
     }
 
     function setOfferState(key, nextState) {
@@ -453,7 +422,6 @@
       const pad = 36;
       const ctx = canvas.getContext("2d");
 
-      ctx.font = "500 22px system-ui, -apple-system, sans-serif";
       const linesEst = Math.max(4, Math.ceil(text.length / 55) + text.split("\n").length);
       const height = Math.max(260, 140 + linesEst * 34);
 
@@ -514,19 +482,24 @@
         if (filter !== "all" && st !== filter) return false;
         if (!q) return true;
         const hay = [
-          pickTitle(item),
-          pickCompany(item),
-          pickLocation(item),
-          pickReqs(item),
-          pickDesc(item)
+          item.puesto || "",
+          item.empresa || "",
+          item.ubicacion || "",
+          item.fuente || "",
+          item.resumen || "",
+          item.archivo_empresa || ""
         ].join(" ").toLowerCase();
         return hay.includes(q);
       });
 
       if (sort === "match_desc") {
-        list = [...list].sort((a, b) => (pickMatch(b)?.value ?? -1) - (pickMatch(a)?.value ?? -1));
+        list = [...list].sort((a, b) => (Number(b.encaje) || 0) - (Number(a.encaje) || 0));
       } else if (sort === "date_desc") {
-        list = [...list].sort((a, b) => String(pickDate(b)).localeCompare(String(pickDate(a))));
+        list = [...list].sort((a, b) => {
+          const da = Date.parse(a.fecha_deteccion || "") || 0;
+          const db = Date.parse(b.fecha_deteccion || "") || 0;
+          return db - da;
+        });
       }
 
       const appliedCount = offers.filter((o) => states[o._key] === "solicitada").length;
@@ -544,15 +517,6 @@
         const isApplied = st === "solicitada";
         const isRetired = st === "retirada";
 
-        const title = pickTitle(item);
-        const company = pickCompany(item);
-        const location = pickLocation(item);
-        const url = pickUrl(item);
-        const reqs = pickReqs(item);
-        const desc = pickDesc(item);
-        const date = pickDate(item);
-        const match = pickMatch(item);
-
         const card = document.createElement("article");
         card.className = `card ${isRetired ? "retired" : ""}`;
 
@@ -564,13 +528,13 @@
         titleLine.className = "title-line";
 
         const strong = document.createElement("strong");
-        strong.textContent = title;
+        strong.textContent = item.puesto || "Sin título";
         titleLine.appendChild(strong);
 
-        if (match) {
+        if (item.encaje !== undefined && item.encaje !== null && item.encaje !== "") {
           const mSpan = document.createElement("span");
           mSpan.className = "match";
-          mSpan.textContent = match.label;
+          mSpan.textContent = `${item.encaje}% encaje`;
           titleLine.appendChild(mSpan);
         }
 
@@ -583,7 +547,13 @@
 
         left.appendChild(titleLine);
 
-        const metaParts = [company, location, date].filter(Boolean);
+        const metaParts = [
+          item.empresa,
+          item.ubicacion,
+          item.fuente,
+          formatDate(item.fecha_deteccion)
+        ].filter(Boolean);
+
         if (metaParts.length) {
           const meta = document.createElement("div");
           meta.className = "meta";
@@ -633,10 +603,15 @@
         pinOfferBtn.className = "secondary small";
         pinOfferBtn.textContent = "Fijar req.";
         pinOfferBtn.addEventListener("click", () => {
-          const block = [title, company, reqs || desc].filter(Boolean).join("\n");
+          const block = [
+            `${item.puesto || ""} (${item.encaje ?? ""}% encaje)`.trim(),
+            [item.empresa, item.ubicacion].filter(Boolean).join(" · "),
+            item.resumen || "",
+            item.archivo_empresa ? `Empresa: ${item.archivo_empresa}` : ""
+          ].filter(Boolean).join("\n");
           pinnedInput.value = block;
           localStorage.setItem(STORAGE.pinned, block);
-          pinnedPreview.textContent = block || "Sin requerimientos fijados todavía.";
+          pinnedPreview.textContent = block;
           window.scrollTo({ top: 0, behavior: "smooth" });
         });
 
@@ -649,23 +624,25 @@
         top.appendChild(actions);
         card.appendChild(top);
 
-        if (reqs) {
-          const reqBox = document.createElement("div");
-          reqBox.className = "reqs";
-          reqBox.textContent = `Requerimientos: ${reqs}`;
-          card.appendChild(reqBox);
-        } else if (desc) {
+        if (item.resumen) {
           const descBox = document.createElement("div");
           descBox.className = "desc";
-          descBox.textContent = desc;
+          descBox.textContent = item.resumen;
           card.appendChild(descBox);
         }
 
-        if (url) {
+        if (item.archivo_empresa && item.archivo_empresa !== item.empresa) {
+          const compBox = document.createElement("div");
+          compBox.className = "company-note";
+          compBox.textContent = `Empresa: ${item.archivo_empresa}`;
+          card.appendChild(compBox);
+        }
+
+        if (item.url) {
           const linkWrap = document.createElement("div");
           linkWrap.style.marginTop = "8px";
           const a = document.createElement("a");
-          a.href = url;
+          a.href = item.url;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
           a.textContent = "Ver oferta";
@@ -702,7 +679,14 @@
         if (!res.ok) throw new Error(`Error HTTP ${res.status}`);
 
         const raw = await res.json();
-        const list = Array.isArray(raw) ? raw : (raw.ofertas || raw.items || raw.resultados || raw.data || []);
+        const list = Array.isArray(raw) ? raw : (raw.ofertas || []);
+
+        if (raw.actualizado_en) {
+          const d = new Date(raw.actualizado_en);
+          updatedAtEl.textContent = Number.isNaN(d.getTime())
+            ? `Actualizado: ${raw.actualizado_en}`
+            : `Actualizado: ${d.toLocaleString("es-ES")}`;
+        }
 
         offers = list.map((item, idx) => ({ ...item, _key: offerKey(item, idx) }));
         statusEl.textContent = `Cargadas ${offers.length} ofertas desde ${repo}/${path}.`;

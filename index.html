@@ -205,6 +205,21 @@
       color: var(--accent);
     }
 
+    .age-warn {
+      display: inline-block;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .age-old {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
     .badge {
       display: inline-block;
       font-size: 0.76rem;
@@ -369,6 +384,20 @@
       const d = new Date(dateStr);
       if (Number.isNaN(d.getTime())) return dateStr;
       return d.toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" });
+    }
+
+    function getAgeInfo(dateStr) {
+      if (!dateStr) return null;
+      const ts = Date.parse(dateStr);
+      if (Number.isNaN(ts)) return null;
+
+      const days = Math.floor((Date.now() - ts) / (1000 * 60 * 60 * 24));
+      if (days < 30) return null;
+
+      if (days >= 90) {
+        return { label: `+${days} días · revisar cierre`, className: "age-warn age-old" };
+      }
+      return { label: `${days} días`, className: "age-warn" };
     }
 
     function setOfferState(key, nextState) {
@@ -536,6 +565,14 @@
           mSpan.className = "match";
           mSpan.textContent = `${item.encaje}% encaje`;
           titleLine.appendChild(mSpan);
+        }
+
+        const age = getAgeInfo(item.fecha_deteccion);
+        if (age && !isRetired) {
+          const aSpan = document.createElement("span");
+          aSpan.className = age.className;
+          aSpan.textContent = age.label;
+          titleLine.appendChild(aSpan);
         }
 
         if (st !== "pendiente") {

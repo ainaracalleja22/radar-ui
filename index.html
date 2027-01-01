@@ -100,7 +100,7 @@
 
     textarea {
       width: 100%;
-      min-height: 88px;
+      min-height: 108px;
       resize: vertical;
       background: #fafbfe;
       color: var(--text);
@@ -275,19 +275,19 @@
       <span id="summary" class="summary">0 ofertas</span>
     </header>
 
-    <!-- Foto fija de requerimientos / texto anclado -->
+    <!-- Foto fija de requerimientos / descripción completa -->
     <section class="panel">
-      <div class="panel-title">Foto fija de requerimientos y notas</div>
+      <div class="panel-title">Foto fija de descripción y requerimientos</div>
       <div id="pinnedPreview" class="pinned-box">Sin requerimientos fijados todavía.</div>
-      <textarea id="pinnedInput" placeholder="Pega aquí los requerimientos clave de la oferta o tus criterios (idiomas, estudios, zona, salario...)"></textarea>
+      <textarea id="pinnedInput" placeholder="Pega aquí la descripción completa o pulsa 'Fijar desc.' en una oferta..."></textarea>
       <div class="row" style="margin-top: 8px;">
         <button id="savePinnedBtn" type="button" class="small">Fijar texto</button>
         <button id="snapPinnedBtn" type="button" class="secondary small">Hacer foto fija (PNG)</button>
-        <a id="downloadSnapLink" class="secondary small" style="display: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;" download="requerimientos-radar.png">Descargar PNG</a>
+        <a id="downloadSnapLink" class="secondary small" style="display: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;" download="oferta-radar.png">Descargar PNG</a>
         <button id="clearPinnedBtn" type="button" class="secondary small">Limpiar</button>
       </div>
       <div id="snapshotPreview" class="snapshot-preview">
-        <img id="snapshotImg" alt="Captura fija de requerimientos" />
+        <img id="snapshotImg" alt="Captura fija de la oferta" />
       </div>
     </section>
 
@@ -397,6 +397,31 @@
       return { label: `${days} días`, className: "age-warn" };
     }
 
+    function buildOfferSnapshotText(item) {
+      const fullDescription = [
+        item.descripcion_completa,
+        item.descripcion,
+        item.resumen
+      ].find((v) => typeof v === "string" && v.trim()) || "";
+
+      const reqs = Array.isArray(item.requisitos)
+        ? item.requisitos.join("\n• ")
+        : (item.requisitos || "");
+
+      return [
+        item.puesto ? `Puesto: ${item.puesto}` : "",
+        item.encaje !== undefined && item.encaje !== null && item.encaje !== "" ? `Encaje: ${item.encaje}%` : "",
+        [item.empresa, item.ubicacion].filter(Boolean).join(" · "),
+        [item.fuente, formatDate(item.fecha_deteccion)].filter(Boolean).join(" · "),
+        fullDescription ? `\nDescripción:\n${fullDescription.trim()}` : "",
+        reqs ? `\nRequisitos:\n• ${String(reqs).trim()}` : "",
+        item.archivo_empresa && item.archivo_empresa !== item.empresa
+          ? `\nEmpresa (archivo): ${item.archivo_empresa}`
+          : "",
+        item.url ? `\nEnlace: ${item.url}` : ""
+      ].filter(Boolean).join("\n");
+    }
+
     function setOfferState(key, nextState) {
       if (!nextState || nextState === "pendiente") {
         delete states[key];
@@ -407,49 +432,48 @@
       renderOffers();
     }
 
-    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+    function wrapCanvasLines(ctx, text, maxWidth) {
+      const lines = [];
       const paragraphs = text.split("\n");
-      let curY = y;
       for (const para of paragraphs) {
         const words = para.split(/\s+/).filter(Boolean);
         if (!words.length) {
-          curY += lineHeight * 0.6;
+          lines.push("");
           continue;
         }
         let line = "";
         for (const word of words) {
           const test = line ? `${line} ${word}` : word;
           if (ctx.measureText(test).width > maxWidth && line) {
-            ctx.fillText(line, x, curY);
+            lines.push(line);
             line = word;
-            curY += lineHeight;
           } else {
             line = test;
           }
         }
-        if (line) {
-          ctx.fillText(line, x, curY);
-          curY += lineHeight;
-        }
+        if (line) lines.push(line);
       }
-      return curY;
+      return lines;
     }
 
     function makeSnapshot() {
       const text = (pinnedInput.value || pinnedPreview.textContent || "").trim();
       if (!text || text === "Sin requerimientos fijados todavía.") {
-        statusEl.textContent = "Escribe o fija algún requerimiento antes de hacer la foto fija.";
+        statusEl.textContent = "Escribe o fija una oferta antes de hacer la foto fija.";
         statusEl.className = "status err";
         return;
       }
 
       const canvas = document.createElement("canvas");
-      const width = 900;
+      const width = 920;
       const pad = 36;
+      const textWidth = width - (pad * 2) - 24;
+      const lineHeight = 31;
       const ctx = canvas.getContext("2d");
 
-      const linesEst = Math.max(4, Math.ceil(text.length / 55) + text.split("\n").length);
-      const height = Math.max(260, 140 + linesEst * 34);
+      ctx.font = "500 20px system-ui, -apple-system, sans-serif";
+      const lines = wrapCanvasLines(ctx, text, textWidth);
+      const height = Math.max(260, 150 + lines.length * lineHeight + 24);
 
       canvas.width = width;
       canvas.height = height;
@@ -465,15 +489,23 @@
 
       ctx.fillStyle = "#18202c";
       ctx.font = "700 24px system-ui, -apple-system, sans-serif";
-      ctx.fillText("Radar Empleo Asturias — Requerimientos fijos", pad + 12, 68);
+      ctx.fillText("Radar Empleo Asturias — Ficha de oferta", pad + 12, 68);
 
       ctx.fillStyle = "#5c6778";
       ctx.font = "500 15px system-ui, -apple-system, sans-serif";
       ctx.fillText(new Date().toLocaleDateString("es-ES"), pad + 12, 96);
 
       ctx.fillStyle = "#18202c";
-      ctx.font = "500 21px system-ui, -apple-system, sans-serif";
-      wrapCanvasText(ctx, text, pad + 12, 138, width - (pad * 2) - 24, 32);
+      ctx.font = "500 20px system-ui, -apple-system, sans-serif";
+      let curY = 138;
+      for (const line of lines) {
+        if (!line) {
+          curY += lineHeight * 0.55;
+          continue;
+        }
+        ctx.fillText(line, pad + 12, curY);
+        curY += lineHeight;
+      }
 
       const dataUrl = canvas.toDataURL("image/png");
       snapshotImg.src = dataUrl;
@@ -514,6 +546,8 @@
           item.ubicacion || "",
           item.fuente || "",
           item.resumen || "",
+          item.descripcion || "",
+          item.descripcion_completa || "",
           item.archivo_empresa || ""
         ].join(" ").toLowerCase();
         return hay.includes(q);
@@ -655,17 +689,13 @@
         const pinOfferBtn = document.createElement("button");
         pinOfferBtn.type = "button";
         pinOfferBtn.className = "secondary small";
-        pinOfferBtn.textContent = "Fijar req.";
+        pinOfferBtn.textContent = "Fijar desc.";
         pinOfferBtn.addEventListener("click", () => {
-          const block = [
-            `${item.puesto || ""} (${item.encaje ?? ""}% encaje)`.trim(),
-            [item.empresa, item.ubicacion].filter(Boolean).join(" · "),
-            item.resumen || "",
-            item.archivo_empresa ? `Empresa: ${item.archivo_empresa}` : ""
-          ].filter(Boolean).join("\n");
+          const block = buildOfferSnapshotText(item);
           pinnedInput.value = block;
           localStorage.setItem(STORAGE.pinned, block);
           pinnedPreview.textContent = block;
+          makeSnapshot();
           window.scrollTo({ top: 0, behavior: "smooth" });
         });
 
@@ -770,4 +800,3 @@
     sortSelect.addEventListener("change", renderOffers);
   </script>
 </body>
-</html>

@@ -183,11 +183,6 @@
       align-items: flex-start;
     }
 
-    .card.retired {
-      opacity: 0.65;
-      background: #fcfcfd;
-    }
-
     .title-line {
       display: flex;
       flex-wrap: wrap;
@@ -312,7 +307,8 @@
     <section class="filters">
       <input id="searchInput" type="text" placeholder="Buscar por puesto, empresa, ubicación o resumen..." />
       <select id="statusFilter">
-        <option value="all">Todas</option>
+        <option value="active" selected>Activas (sin retiradas)</option>
+        <option value="all">Todas (incl. retiradas)</option>
         <option value="pendiente">Pendientes</option>
         <option value="solicitada">Solicitadas</option>
         <option value="en_proceso">En proceso</option>
@@ -363,6 +359,7 @@
 
     let offers = [];
     let states = JSON.parse(localStorage.getItem(STORAGE.states) || "{}");
+    let lastRetiredKey = null;
 
     repoInput.value = localStorage.getItem(STORAGE.repo) || repoInput.value;
     pathInput.value = localStorage.getItem(STORAGE.path) || pathInput.value;
@@ -508,7 +505,8 @@
 
       let list = offers.filter((item) => {
         const st = states[item._key] || "pendiente";
-        if (filter !== "all" && st !== filter) return false;
+        if (filter === "active" && st === "retirada") return false;
+        if (filter !== "all" && filter !== "active" && st !== filter) return false;
         if (!q) return true;
         const hay = [
           item.puesto || "",
@@ -533,7 +531,8 @@
 
       const appliedCount = offers.filter((o) => states[o._key] === "solicitada").length;
       const retiredCount = offers.filter((o) => states[o._key] === "retirada").length;
-      summaryEl.textContent = `${appliedCount} solicitadas · ${retiredCount} retiradas · ${offers.length} total`;
+      const visibleCount = offers.length - retiredCount;
+      summaryEl.textContent = `${visibleCount} activas · ${appliedCount} solicitadas · ${retiredCount} retiradas`;
 
       if (!list.length) {
         resultsEl.innerHTML = `<div class="card meta">No hay ofertas que coincidan con el filtro.</div>`;
@@ -547,7 +546,7 @@
         const isRetired = st === "retirada";
 
         const card = document.createElement("article");
-        card.className = `card ${isRetired ? "retired" : ""}`;
+        card.className = "card";
 
         const top = document.createElement("div");
         top.className = "card-top";
@@ -612,9 +611,27 @@
         const retiredBtn = document.createElement("button");
         retiredBtn.type = "button";
         retiredBtn.className = `secondary small ${isRetired ? "is-retired" : ""}`;
-        retiredBtn.textContent = isRetired ? "Retirada ✓" : "Retirada";
+        retiredBtn.textContent = isRetired ? "Restaurar" : "Retirada";
         retiredBtn.addEventListener("click", () => {
-          setOfferState(item._key, isRetired ? "pendiente" : "retirada");
+          if (isRetired) {
+            setOfferState(item._key, "pendiente");
+            statusEl.textContent = `Restaurada: ${item.puesto || "oferta"}.`;
+            statusEl.className = "status";
+          } else {
+            lastRetiredKey = item._key;
+            setOfferState(item._key, "retirada");
+            statusEl.innerHTML = `Marcada como retirada: <strong>${item.puesto || "oferta"}</strong>. <button id="undoRetiredBtn" type="button" class="secondary small" style="margin-left:6px;">Deshacer</button>`;
+            statusEl.className = "status";
+            const undoBtn = document.getElementById("undoRetiredBtn");
+            if (undoBtn) {
+              undoBtn.addEventListener("click", () => {
+                if (lastRetiredKey) {
+                  setOfferState(lastRetiredKey, "pendiente");
+                  statusEl.textContent = "Retirada deshecha.";
+                }
+              });
+            }
+          }
         });
 
         const select = document.createElement("select");

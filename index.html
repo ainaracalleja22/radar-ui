@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radar Empleo Asturias</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #18202c;
+      --muted: #5c6778;
+      --line: #e2e6ee;
+      --accent: #1d4ed8;
+      --accent-soft: #eef2ff;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --retired: #64748b;
+      --retired-soft: #f1f5f9;
+      --err: #b91c1c;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      line-height: 1.45;
+    }
+
+    .app {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 1.35rem;
+    }
+
+    .panel, .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .panel-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin: 0 0 8px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input, textarea, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+    }
+
+    input {
+      flex: 1 1 180px;
+      min-width: 0;
+      background: #fff;
+      color: var(--text);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 80px;
+      resize: vertical;
+      background: #fafbfe;
+      color: var(--text);
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    button.secondary {
+      background: #fff;
+      color: var(--text);
+      border-color: var(--line);
+    }
+
+    button.small {
+      padding: 6px 10px;
+      font-size: 0.85rem;
+    }
+
+    button.is-applied {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: #86efac;
+    }
+
+    button.is-retired {
+      background: var(--retired-soft);
+      color: var(--retired);
+      border-color: #cbd5e1;
+    }
+
+    .pinned-box {
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      padding: 10px 12px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      font-size: 0.92rem;
+      margin-bottom: 10px;
+    }
+
+    .card-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .card.retired {
+      opacity: 0.65;
+    }
+
+    .meta, .status {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 6px;
+    }
+
+    .status.err {
+      color: var(--err);
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Radar Empleo Asturias</h1>
+
+    <!-- Texto fijo -->
+    <section class="panel">
+      <div class="panel-title">Texto fijo</div>
+      <div id="pinnedPreview" class="pinned-box">Sin texto fijado.</div>
+      <textarea id="pinnedInput" placeholder="Pega aquí tu texto fijo..."></textarea>
+      <div class="row" style="margin-top: 8px;">
+        <button id="savePinnedBtn" type="button" class="small">Fijar texto</button>
+        <button id="clearPinnedBtn" type="button" class="secondary small">Limpiar</button>
+      </div>
+    </section>
+
+    <!-- Conexión al repo privado -->
+    <section class="panel">
+      <div class="row">
+        <input id="repoInput" type="text" value="ainaracalleja22/radar-empleo-asturias" placeholder="usuario/repo" />
+        <input id="pathInput" type="text" value="ofertas.json" placeholder="ruta del JSON" />
+        <input id="tokenInput" type="password" placeholder="Token GitHub (Read-only)" />
+        <button id="loadBtn" type="button">Cargar</button>
+      </div>
+      <div id="status" class="status">Introduce repo, ruta y token para cargar los datos.</div>
+    </section>
+
+    <section id="results"></section>
+  </main>
+
+  <script>
+    const STORAGE = {
+      repo: "radar_ui_repo",
+      path: "radar_ui_path",
+      pinned: "radar_ui_pinned_text",
+      applied: "radar_ui_applied",
+      retired: "radar_ui_retired"
+    };
+
+    const repoInput = document.getElementById("repoInput");
+    const pathInput = document.getElementById("pathInput");
+    const tokenInput = document.getElementById("tokenInput");
+    const loadBtn = document.getElementById("loadBtn");
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+
+    const pinnedInput = document.getElementById("pinnedInput");
+    const pinnedPreview = document.getElementById("pinnedPreview");
+    const savePinnedBtn = document.getElementById("savePinnedBtn");
+    const clearPinnedBtn = document.getElementById("clearPinnedBtn");
+
+    let offers = [];
+    let applied = new Set(JSON.parse(localStorage.getItem(STORAGE.applied) || "[]"));
+    let retired = new Set(JSON.parse(localStorage.getItem(STORAGE.retired) || "[]"));
+
+    repoInput.value = localStorage.getItem(STORAGE.repo) || repoInput.value;
+    pathInput.value = localStorage.getItem(STORAGE.path) || pathInput.value;
+
+    const savedPinned = localStorage.getItem(STORAGE.pinned) || "";
+    pinnedInput.value = savedPinned;
+    pinnedPreview.textContent = savedPinned.trim() ? savedPinned : "Sin texto fijado.";
+
+    savePinnedBtn.addEventListener("click", () => {
+      const text = pinnedInput.value;
+      localStorage.setItem(STORAGE.pinned, text);
+      pinnedPreview.textContent = text.trim() ? text : "Sin texto fijado.";
+    });
+
+    clearPinnedBtn.addEventListener("click", () => {
+      pinnedInput.value = "";
+      localStorage.removeItem(STORAGE.pinned);
+      pinnedPreview.textContent = "Sin texto fijado.";
+    });
+
+    function offerKey(item, idx) {
+      return String(item.id || item.url || item.enlace || `${item.titulo || item.title || "oferta"}-${idx}`);
+    }
+
+    function toggleSet(set, key, storageKey) {
+      if (set.has(key)) set.delete(key);
+      else set.add(key);
+      localStorage.setItem(storageKey, JSON.stringify([...set]));
+      renderOffers();
+    }
+
+    function renderOffers() {
+      if (!offers.length) {
+        resultsEl.innerHTML = `<div class="card meta">No hay elementos para mostrar.</div>`;
+        return;
+      }
+
+      resultsEl.innerHTML = "";
+      for (const item of offers) {
+        const isApplied = applied.has(item._key);
+        const isRetired = retired.has(item._key);
+        const title = item.titulo || item.title || "Sin título";
+        const company = item.empresa || item.company || "";
+        const location = item.ubicacion || item.location || "";
+        const url = item.url || item.enlace || item.link || "";
+
+        const card = document.createElement("article");
+        card.className = `card ${isRetired ? "retired" : ""}`;
+
+        const top = document.createElement("div");
+        top.className = "card-top";
+
+        const left = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = title;
+        left.appendChild(strong);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = [company, location].filter(Boolean).join(" · ");
+        left.appendChild(meta);
+
+        const actions = document.createElement("div");
+        actions.className = "row";
+
+        const appliedBtn = document.createElement("button");
+        appliedBtn.type = "button";
+        appliedBtn.className = `secondary small ${isApplied ? "is-applied" : ""}`;
+        appliedBtn.textContent = isApplied ? "Solicitada ✓" : "Solicitada";
+        appliedBtn.addEventListener("click", () => toggleSet(applied, item._key, STORAGE.applied));
+
+        const retiredBtn = document.createElement("button");
+        retiredBtn.type = "button";
+        retiredBtn.className = `secondary small ${isRetired ? "is-retired" : ""}`;
+        retiredBtn.textContent = isRetired ? "Retirada ✓" : "Retirada";
+        retiredBtn.addEventListener("click", () => toggleSet(retired, item._key, STORAGE.retired));
+
+        actions.appendChild(appliedBtn);
+        actions.appendChild(retiredBtn);
+
+        top.appendChild(left);
+        top.appendChild(actions);
+        card.appendChild(top);
+
+        if (url) {
+          const linkWrap = document.createElement("div");
+          linkWrap.style.marginTop = "8px";
+          const a = document.createElement("a");
+          a.href = url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "Ver oferta";
+          linkWrap.appendChild(a);
+          card.appendChild(linkWrap);
+        }
+
+        resultsEl.appendChild(card);
+      }
+    }
+
+    async function loadData() {
+      const repo = repoInput.value.trim();
+      const path = pathInput.value.trim().replace(/^\/+/, "");
+      const token = tokenInput.value.trim();
+
+      if (!repo || !path) {
+        statusEl.textContent = "Falta indicar el repositorio o la ruta del archivo.";
+        statusEl.className = "status err";
+        return;
+      }
+
+      localStorage.setItem(STORAGE.repo, repo);
+      localStorage.setItem(STORAGE.path, path);
+
+      statusEl.textContent = "Cargando datos...";
+      statusEl.className = "status";
+
+      const headers = { Accept: "application/vnd.github.v3.raw" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, { headers });
+        if (!res.ok) throw new Error(`Error HTTP ${res.status}`);
+
+        const raw = await res.json();
+        const list = Array.isArray(raw) ? raw : (raw.ofertas || raw.items || []);
+
+        offers = list.map((item, idx) => ({ ...item, _key: offerKey(item, idx) }));
+        statusEl.textContent = `Cargadas ${offers.length} ofertas desde ${repo}/${path}.`;
+        statusEl.className = "status";
+        renderOffers();
+      } catch (err) {
+        statusEl.textContent = `No se pudieron cargar los datos: ${err.message}`;
+        statusEl.className = "status err";
+      }
+    }
+
+    loadBtn.addEventListener("click", loadData);
+  </script>
+</body>
+</html>
